@@ -9,6 +9,7 @@ export { askYesNo, askChoice, closeInput } from "./prompt.js";
 export { buildMarkdown, defaultReportName, printSummary, printList, saveReport } from "./report.js";
 export { detectProject, safeDetect, kindLabel } from "./detect.js";
 export { stackSection } from "./stack.js";
+export { runTui, tuiAvailable } from "./tui.js";
 export {
   loadConfig,
   saveConfig,

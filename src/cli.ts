@@ -7,8 +7,9 @@ import { askChoice, askYesNo, closeInput } from "./prompt.js";
 import { kindLabel, safeDetect } from "./detect.js";
 import { configPath, loadConfig, saveConfig, setProjectRecord } from "./config.js";
 import { stackSection } from "./stack.js";
+import { runTui, tuiAvailable } from "./tui.js";
 import { bold, cyan, dim, green, setColor, yellow } from "./colors.js";
-import type { Checklist, Detection, Role, SessionResult } from "./types.js";
+import type { Checklist, Config, Detection, Role, Section, SessionResult } from "./types.js";
 
 const VALID_ROLES: Role[] = ["designer", "engineer", "developer", "shared"];
 
@@ -21,6 +22,8 @@ interface Options {
   color: boolean;
   detect: boolean;
   resetRole: boolean;
+  /** true = force full-screen, false = force line mode, undefined = auto. */
+  tui?: boolean;
 }
 
 function readVersion(): string {
@@ -49,6 +52,8 @@ ${b("Options")}
   --role <r>       Set your role: designer | engineer | developer (remembered per project)
   --reset-role     Forget the saved role and ask again
   --no-detect      Skip the project scan and stack-specific questions
+  --no-tui         Use the classic scrolling line mode instead of full-screen
+  --tui            Force full-screen mode
   --save [file]    Save a Markdown report (optionally to <file>) without asking
   --no-save        Don't save and don't ask
   --list           Print the checklist and exit (no prompts)
@@ -109,6 +114,12 @@ function parseArgs(argv: string[]): Options {
         break;
       case "--reset-role":
         opts.resetRole = true;
+        break;
+      case "--tui":
+        opts.tui = true;
+        break;
+      case "--no-tui":
+        opts.tui = false;
         break;
       case "--no-save":
         opts.saveMode = "off";
@@ -203,6 +214,20 @@ function printConfig(cwd: string): void {
   console.log();
 }
 
+function persist(cfg: Config, cwd: string, role: Role | undefined, detection: Detection | undefined): void {
+  setProjectRecord(cfg, cwd, {
+    role,
+    kind: detection?.kind,
+    frameworks: detection?.frameworks,
+    updatedAt: new Date().toISOString(),
+  });
+  try {
+    saveConfig(cfg);
+  } catch {
+    /* read-only home; carry on without persistence */
+  }
+}
+
 async function main(): Promise<void> {
   const opts = parseArgs(process.argv.slice(2));
   if (!opts.color) setColor(false);
@@ -221,53 +246,61 @@ async function main(): Promise<void> {
 
   const detection = opts.detect ? safeDetect(cwd) : undefined;
 
-  // Resolve role: explicit flag > saved (unless resetting) > ask interactively.
+  // Resolve role: explicit flag > saved (unless resetting). May still be unset.
   const cfg = loadConfig();
   const saved = cfg.projects[cwd];
   let role = opts.role;
   if (!role && !opts.resetRole) role = saved?.role ?? cfg.defaultRole;
 
-  const interactive = Boolean(process.stdin.isTTY) && !opts.list;
-  let askedRole = false;
-  if (!role && interactive) {
-    role = await askRole();
-    askedRole = true;
-  } else if (opts.resetRole && interactive) {
-    role = await askRole();
-    askedRole = true;
-  }
-
-  // Persist role + detection for next time (best effort — never block on it).
-  setProjectRecord(cfg, cwd, {
-    role,
-    kind: detection?.kind,
-    frameworks: detection?.frameworks,
-    updatedAt: new Date().toISOString(),
-  });
-  try {
-    saveConfig(cfg);
-    if (askedRole && role) {
-      console.log(dim("Saved to " + configPath() + " — change later with --reset-role."));
+  const buildSections = (r?: Role): Section[] => {
+    let sections = filterSections(checklist, r);
+    if (detection) {
+      const extra = stackSection(detection, r);
+      if (extra) sections = [...sections, extra];
     }
-  } catch {
-    /* read-only home; carry on without persistence */
-  }
+    return sections;
+  };
 
-  if (detection) printDetection(detection, role);
-
-  let sections = filterSections(checklist, role);
-  if (detection) {
-    const extra = stackSection(detection, role);
-    if (extra) sections = [...sections, extra];
-  }
-
+  // --list never prompts and never goes full-screen.
   if (opts.list) {
-    printList(checklist, sections);
+    persist(cfg, cwd, role, detection);
+    if (detection) printDetection(detection, role);
+    printList(checklist, buildSections(role));
     return;
   }
 
-  const result = await runSession(checklist, sections);
-  printSummary(result);
+  const useTui = opts.tui === true || (opts.tui === undefined && tuiAvailable());
+
+  let result: SessionResult;
+
+  if (useTui) {
+    const outcome = await runTui(checklist, {
+      initialRole: opts.resetRole ? undefined : role,
+      needRole: !role || opts.resetRole,
+      detection,
+      buildSections,
+    });
+    role = outcome.role;
+    result = outcome.result;
+    persist(cfg, cwd, role, detection);
+    // Print a persistent record into the restored terminal.
+    if (detection) printDetection(detection, role);
+    printSummary(result);
+  } else {
+    const interactive = Boolean(process.stdin.isTTY);
+    let askedRole = false;
+    if ((!role && interactive) || (opts.resetRole && interactive)) {
+      role = await askRole();
+      askedRole = true;
+    }
+    persist(cfg, cwd, role, detection);
+    if (askedRole && role) {
+      console.log(dim("Saved to " + configPath() + " — change later with --reset-role."));
+    }
+    if (detection) printDetection(detection, role);
+    result = await runSession(checklist, buildSections(role));
+    printSummary(result);
+  }
 
   // Nothing to save if the user quit before answering anything.
   if (result.answers.length === 0) return;

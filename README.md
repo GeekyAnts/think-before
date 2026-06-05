@@ -84,6 +84,33 @@ So next time it doesn't ask again. To change it: `--role <r>` to set explicitly,
 think-before config
 ```
 
+## Full-screen mode
+
+By default, in an interactive terminal `think-before` takes over the screen like a classic text-mode installer — one boxed question at a time, no scrollback noise, so you can actually *think* about each one:
+
+```
+╔══════════════════════════════════════════════════╗
+║                think-before · quick                ║
+╠══════════════════════════════════════════════════╣
+║                                                    ║
+║  Question 5 / 15  ·  Blast radius                  ║
+║                                                    ║
+║  Could this change behavior in flows you are NOT   ║
+║  going to manually test?                           ║
+║                                                    ║
+║  ↳ The side-effects you don't test for are exactly ║
+║    the ones that reach production.                 ║
+║                                                    ║
+║              ‹ Yes ›   ‹ No ›   ‹ Skip ›           ║
+║                                                    ║
+╚══════════════════════════════════════════════════╝
+  y yes  n no  s skip  ? why  q quit   [███░░░░░░░] 5/15
+```
+
+It uses the terminal's alternate screen buffer (like `vim` or `less`), so when you're done — or quit with `q`/`Ctrl-C` — your terminal is restored exactly as it was, and the summary + report prompt print into your normal scrollback.
+
+When input is piped or it's not a real terminal (CI, `| node …`), it automatically falls back to the classic scrolling line mode — so scripting and pipelines still work. Force either mode with `--no-tui` / `--tui`.
+
 ## How to answer
 
 Single keypress, no Enter needed:
@@ -106,6 +133,8 @@ Answers that point at risk get **flagged** with a one-line reason. At the end yo
 --role <r>       Set your role: designer | engineer | developer (remembered per project)
 --reset-role     Forget the saved role and ask again
 --no-detect      Skip the project scan and stack-specific questions
+--no-tui         Use the classic scrolling line mode instead of full-screen
+--tui            Force full-screen mode
 --save [file]    Save a Markdown report (optionally to <file>) without asking
 --no-save        Don't save and don't ask
 --list           Print the checklist and exit (no prompts)

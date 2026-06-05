@@ -1,6 +1,6 @@
 {
   "name": "@geekyants/think-before",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A fast yes/no reflection CLI to surface the side-effects of a change before you make it. Scans your project (frontend/backend/full-stack) and asks stack-relevant questions. Think before you touch the big app.",
   "type": "module",
   "bin": {
