@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import { checklists } from "./checklists.js";
-import { filterSections, runSession } from "./session.js";
+import { filterByRole, filterSections, runSession, selectSections } from "./session.js";
 import { buildMarkdown, defaultReportName, printList, printSummary, saveReport } from "./report.js";
 import { askChoice, askYesNo, closeInput } from "./prompt.js";
 import { kindLabel, safeDetect } from "./detect.js";
@@ -252,20 +252,26 @@ async function main(): Promise<void> {
   let role = opts.role;
   if (!role && !opts.resetRole) role = saved?.role ?? cfg.defaultRole;
 
-  const buildSections = (r?: Role): Section[] => {
+  // The role-relevant questions for this checklist + detected stack, before any
+  // cap is applied. Used as-is by --list (the full reference for a role).
+  const roleSections = (r?: Role): Section[] => {
     let sections = filterSections(checklist, r);
     if (detection) {
       const extra = stackSection(detection, r);
       if (extra) sections = [...sections, extra];
     }
-    return sections;
+    return filterByRole(sections, r);
   };
 
-  // --list never prompts and never goes full-screen.
+  // What a session actually asks: the role-relevant questions, capped at the
+  // highest-priority MAX_QUESTIONS.
+  const buildSections = (r?: Role): Section[] => selectSections(roleSections(r), r);
+
+  // --list never prompts and never goes full-screen; show the full role set.
   if (opts.list) {
     persist(cfg, cwd, role, detection);
     if (detection) printDetection(detection, role);
-    printList(checklist, buildSections(role));
+    printList(checklist, roleSections(role));
     return;
   }
 

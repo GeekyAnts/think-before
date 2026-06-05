@@ -11,6 +11,16 @@ export interface Question {
   risky: RiskyAnswer;
   /** Why this matters — shown on `?` during a session and next to flags in the report. */
   why?: string;
+  /**
+   * Roles this question is relevant to. Omit (or leave empty) for questions
+   * that apply to everyone. Used to tailor the question set to the user's role.
+   */
+  roles?: Role[];
+  /**
+   * Relative importance, higher = asked first. When more questions are eligible
+   * than the per-session cap, the highest-priority ones win. Defaults to 50.
+   */
+  priority?: number;
 }
 
 /** Roles a section applies to. `shared` sections are always shown. */

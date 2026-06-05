@@ -1,11 +1,62 @@
 import { askYesNo } from "./prompt.js";
 import { bold, cyan, dim, gray, green, red, yellow } from "./colors.js";
-import type { AnswerValue, Checklist, RecordedAnswer, Role, Section, SessionResult } from "./types.js";
+import type { AnswerValue, Checklist, Question, RecordedAnswer, Role, Section, SessionResult } from "./types.js";
+
+/** The most questions a single session will ask, however many are eligible. */
+export const MAX_QUESTIONS = 10;
+
+/** Default priority for a question that doesn't declare one. */
+const DEFAULT_PRIORITY = 50;
 
 /** Pick the sections relevant to a role. With no role, every section is shown. */
 export function filterSections(checklist: Checklist, role?: Role): Section[] {
   if (!role) return checklist.sections;
   return checklist.sections.filter((s) => s.roles.includes("shared") || s.roles.includes(role));
+}
+
+/** Whether a question applies to a given role. No roles (or no role) = applies. */
+function questionMatchesRole(q: Question, role?: Role): boolean {
+  if (!q.roles || q.roles.length === 0) return true;
+  if (!role) return true;
+  return q.roles.includes(role);
+}
+
+/** Keep only the questions in each section that match the role; drop empty sections. */
+export function filterByRole(sections: Section[], role?: Role): Section[] {
+  const out: Section[] = [];
+  for (const section of sections) {
+    const questions = section.questions.filter((q) => questionMatchesRole(q, role));
+    if (questions.length) out.push({ ...section, questions });
+  }
+  return out;
+}
+
+/**
+ * Tailor sections to a role and cap the total at `limit` questions, keeping the
+ * highest-priority ones across all sections (ties break toward original order).
+ * Section grouping and order are preserved; empty sections are dropped.
+ */
+export function selectSections(sections: Section[], role?: Role, limit = MAX_QUESTIONS): Section[] {
+  const scoped = filterByRole(sections, role);
+
+  const all: Question[] = [];
+  for (const section of scoped) all.push(...section.questions);
+  if (all.length <= limit) return scoped;
+
+  const keep = new Set(
+    all
+      .map((q, order) => ({ q, order }))
+      .sort((a, b) => (b.q.priority ?? DEFAULT_PRIORITY) - (a.q.priority ?? DEFAULT_PRIORITY) || a.order - b.order)
+      .slice(0, limit)
+      .map((e) => e.q),
+  );
+
+  const out: Section[] = [];
+  for (const section of scoped) {
+    const questions = section.questions.filter((q) => keep.has(q));
+    if (questions.length) out.push({ ...section, questions });
+  }
+  return out;
 }
 
 function keyHint(): string {

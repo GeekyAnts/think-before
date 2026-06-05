@@ -38,15 +38,15 @@ think-before                           # the installed command is just `think-be
 
 | Mode | What it's for |
 | --- | --- |
-| `quick` *(default)* | The "I'm about to touch the big app" moment. ~16 sharp questions about blast radius, data, contracts, your safety net, and timing. |
-| `full` | A team-level pre-development discovery sweep: problem, users, scope, risks, plus role sections for designers, engineers, and developers. |
+| `quick` *(default)* | The "I'm about to touch the big app" moment. Blast radius, data, contracts, your safety net, and timing. |
+| `full` | A team-level pre-development discovery sweep: problem, users, scope, risks, plus the questions specific to your role. |
 
-In `full` mode you can focus on one role (shared sections are always included):
+Both modes ask **at most 10 questions** — the ones most relevant to *you*. Every question is tagged with the roles it applies to and a priority; pick a role and you get your fundamentals plus your own specialty, never a wall of questions meant for someone else:
 
 ```bash
-think-before full --role designer
-think-before full --role engineer
-think-before full --role developer
+think-before --role designer        # quick check, design-focused
+think-before full --role engineer   # discovery, architecture-focused
+think-before full --role developer  # discovery, implementation-focused
 ```
 
 ## Smart, stack-aware questions
@@ -72,7 +72,7 @@ Skip the scan anytime with `--no-detect`.
 
 ## Your role & saved config
 
-The first time you run it in a project, it asks **what your role is** (designer / engineer / developer) and tailors the stack questions to you. Your answer — plus the detected stack — is remembered per project in:
+The first time you run it in a project, it asks **what your role is** (designer / engineer / developer) and tailors the whole question set to you. Your answer — plus the detected stack — is remembered per project in:
 
 ```
 ~/.config/think-before/config.json      # honors $XDG_CONFIG_HOME
@@ -93,7 +93,7 @@ By default, in an interactive terminal `think-before` takes over the screen like
 ║                think-before · quick                ║
 ╠══════════════════════════════════════════════════╣
 ║                                                    ║
-║  Question 5 / 15  ·  Blast radius                  ║
+║  Question 5 / 10  ·  Blast radius                  ║
 ║                                                    ║
 ║  Could this change behavior in flows you are NOT   ║
 ║  going to manually test?                           ║
@@ -104,7 +104,7 @@ By default, in an interactive terminal `think-before` takes over the screen like
 ║              ‹ Yes ›   ‹ No ›   ‹ Skip ›           ║
 ║                                                    ║
 ╚══════════════════════════════════════════════════╝
-  y yes  n no  s skip  ? why  q quit   [███░░░░░░░] 5/15
+  y yes  n no  s skip  ? why  q quit   [█████░░░░░] 5/10
 ```
 
 It uses the terminal's alternate screen buffer (like `vim` or `less`), so when you're done — or quit with `q`/`Ctrl-C` — your terminal is restored exactly as it was, and the summary + report prompt print into your normal scrollback.
@@ -151,14 +151,15 @@ The report is plain Markdown — drop it into a PR description, a ticket, or you
 
 ```ts
 import {
-  quick, full, filterSections, runSession, buildMarkdown,
+  quick, full, filterSections, selectSections, runSession, buildMarkdown,
   detectProject, stackSection,
 } from "@geekyants/think-before";
 
 const detection = detectProject(process.cwd()); // { kind: "fullstack", frameworks: [...] }
 const extra = stackSection(detection, "engineer");
 
-const sections = [...filterSections(full, "engineer"), ...(extra ? [extra] : [])];
+const all = [...filterSections(full, "engineer"), ...(extra ? [extra] : [])];
+const sections = selectSections(all, "engineer"); // role-tailored, capped at 10
 const result = await runSession(full, sections);
 const markdown = buildMarkdown(full, result, new Date());
 ```
@@ -172,7 +173,7 @@ npm run build      # compile to dist/
 npm start          # run the built CLI
 ```
 
-Want to add or tweak questions? They live in [`src/checklists.ts`](src/checklists.ts) — each question declares which answer (`yes`/`no`) is the risky one, plus an optional `why`. PRs welcome.
+Want to add or tweak questions? They live in [`src/checklists.ts`](src/checklists.ts) — each question declares which answer (`yes`/`no`) is the risky one, an optional `why`, the `roles` it applies to, and a `priority` (higher = asked first when the 10-question cap kicks in). PRs welcome.
 
 ## License
 
