@@ -1,9 +1,19 @@
-// Public API — import `think-before` programmatically as a library.
+// Public API — import `@geekyants/think-before` programmatically as a library.
 //
-//   import { quick, full, runSession, filterSections, buildMarkdown } from "think-before";
+//   import { quick, full, runSession, detectProject, stackSection } from "@geekyants/think-before";
 
 export * from "./types.js";
 export { quick, full, checklists } from "./checklists.js";
 export { filterSections, runSession } from "./session.js";
-export { askYesNo, closeInput } from "./prompt.js";
+export { askYesNo, askChoice, closeInput } from "./prompt.js";
 export { buildMarkdown, defaultReportName, printSummary, printList, saveReport } from "./report.js";
+export { detectProject, safeDetect, kindLabel } from "./detect.js";
+export { stackSection } from "./stack.js";
+export {
+  loadConfig,
+  saveConfig,
+  configDir,
+  configPath,
+  getProjectRecord,
+  setProjectRecord,
+} from "./config.js";

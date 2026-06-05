@@ -3,9 +3,12 @@ import fs from "node:fs";
 import { checklists } from "./checklists.js";
 import { filterSections, runSession } from "./session.js";
 import { buildMarkdown, defaultReportName, printList, printSummary, saveReport } from "./report.js";
-import { askYesNo, closeInput } from "./prompt.js";
+import { askChoice, askYesNo, closeInput } from "./prompt.js";
+import { kindLabel, safeDetect } from "./detect.js";
+import { configPath, loadConfig, saveConfig, setProjectRecord } from "./config.js";
+import { stackSection } from "./stack.js";
 import { bold, cyan, dim, green, setColor, yellow } from "./colors.js";
-import type { Role } from "./types.js";
+import type { Checklist, Detection, Role, SessionResult } from "./types.js";
 
 const VALID_ROLES: Role[] = ["designer", "engineer", "developer", "shared"];
 
@@ -16,6 +19,8 @@ interface Options {
   savePath?: string;
   list: boolean;
   color: boolean;
+  detect: boolean;
+  resetRole: boolean;
 }
 
 function readVersion(): string {
@@ -38,15 +43,25 @@ ${b("Usage")}
 ${b("Modes")}
   quick            Blast-radius check for a small change ${dim("(default)")}
   full             Full pre-development discovery checklist
+  config           Show stored config + what was detected here
 
 ${b("Options")}
-  --role <r>       In full mode, show shared + one role: designer | engineer | developer
+  --role <r>       Set your role: designer | engineer | developer (remembered per project)
+  --reset-role     Forget the saved role and ask again
+  --no-detect      Skip the project scan and stack-specific questions
   --save [file]    Save a Markdown report (optionally to <file>) without asking
   --no-save        Don't save and don't ask
   --list           Print the checklist and exit (no prompts)
   --no-color       Disable colored output
   -v, --version    Print version
   -h, --help       Show this help
+
+${b("Smart questions")}
+  think-before scans the working directory, detects whether it's frontend,
+  backend, or full-stack (React, Next, Express, Django, Rails, …), and adds
+  stack-relevant questions. Your role + the detection are saved to
+  ${dim(configPath())}
+  so you're not asked again next time.
 
 ${b("Keys during a session")}
   ${cyan("y")} yes · ${cyan("n")} no · ${cyan("s")} skip · ${cyan("?")} why this matters · ${cyan("q")} quit
@@ -56,11 +71,19 @@ ${b("Examples")}
   npx @geekyants/think-before full
   npx @geekyants/think-before full --role engineer
   npx @geekyants/think-before quick --save
+  npx @geekyants/think-before config
 `);
 }
 
 function parseArgs(argv: string[]): Options {
-  const opts: Options = { mode: "quick", saveMode: "prompt", list: false, color: true };
+  const opts: Options = {
+    mode: "quick",
+    saveMode: "prompt",
+    list: false,
+    color: true,
+    detect: true,
+    resetRole: false,
+  };
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -80,6 +103,12 @@ function parseArgs(argv: string[]): Options {
         break;
       case "--no-color":
         opts.color = false;
+        break;
+      case "--no-detect":
+        opts.detect = false;
+        break;
+      case "--reset-role":
+        opts.resetRole = true;
         break;
       case "--no-save":
         opts.saveMode = "off";
@@ -120,21 +149,117 @@ function fail(message: string): never {
   process.exit(1);
 }
 
+const ROLE_CHOICES: Array<{ key: string; label: string; value: Role }> = [
+  { key: "1", label: "Designer", value: "designer" },
+  { key: "2", label: "Engineer / Architect", value: "engineer" },
+  { key: "3", label: "Developer", value: "developer" },
+];
+
+async function askRole(): Promise<Role | undefined> {
+  console.log();
+  console.log(bold("What's your role on this project?"));
+  console.log(
+    "  " +
+      ROLE_CHOICES.map((c) => cyan(c.key) + dim(" " + c.label)).join("   "),
+  );
+  process.stdout.write(dim("Pick 1–3 (or q to skip) "));
+  const key = await askChoice(ROLE_CHOICES.map((c) => c.key));
+  process.stdout.write("\n");
+  return ROLE_CHOICES.find((c) => c.key === key)?.value;
+}
+
+function printDetection(detection: Detection, role?: Role): void {
+  const parts = [cyan(kindLabel(detection.kind))];
+  if (detection.frameworks.length) parts.push(dim(detection.frameworks.join(", ")));
+  let line = dim("Detected ") + parts.join(dim(" · "));
+  if (role) line += dim("  ·  role: ") + cyan(role);
+  console.log();
+  console.log(line);
+}
+
+function printConfig(cwd: string): void {
+  const cfg = loadConfig();
+  const rec = cfg.projects[cwd];
+  const detection = safeDetect(cwd);
+
+  console.log();
+  console.log(bold("think-before config"));
+  console.log(dim("  file:          ") + configPath());
+  console.log(dim("  default role:  ") + (cfg.defaultRole ?? dim("—")));
+  console.log(dim("  projects saved: ") + Object.keys(cfg.projects).length);
+
+  console.log();
+  console.log(bold("This project") + dim("  " + cwd));
+  if (detection) {
+    const fw = detection.frameworks.length ? ` (${detection.frameworks.join(", ")})` : "";
+    console.log(dim("  detected:   ") + kindLabel(detection.kind) + fw);
+    console.log(dim("  signals:    ") + (detection.signals.join(", ") || dim("none")));
+    console.log(
+      dim("  flags:      ") +
+        `database: ${detection.hasDatabase}, tests: ${detection.hasTests}, docker: ${detection.hasDocker}, monorepo: ${detection.isMonorepo}`,
+    );
+  }
+  console.log(dim("  saved role: ") + (rec?.role ?? dim("—")));
+  console.log();
+}
+
 async function main(): Promise<void> {
   const opts = parseArgs(process.argv.slice(2));
   if (!opts.color) setColor(false);
 
+  const cwd = process.cwd();
+
+  if (opts.mode === "config") {
+    printConfig(cwd);
+    return;
+  }
+
   const checklist = checklists[opts.mode];
   if (!checklist) {
-    fail(`Unknown mode: ${opts.mode}. Try "quick" or "full".`);
+    fail(`Unknown mode: ${opts.mode}. Try "quick", "full", or "config".`);
   }
 
-  if (opts.role && opts.mode !== "full") {
-    console.error(dim("note: --role only affects full mode; ignoring it for quick mode.\n"));
-    opts.role = undefined;
+  const detection = opts.detect ? safeDetect(cwd) : undefined;
+
+  // Resolve role: explicit flag > saved (unless resetting) > ask interactively.
+  const cfg = loadConfig();
+  const saved = cfg.projects[cwd];
+  let role = opts.role;
+  if (!role && !opts.resetRole) role = saved?.role ?? cfg.defaultRole;
+
+  const interactive = Boolean(process.stdin.isTTY) && !opts.list;
+  let askedRole = false;
+  if (!role && interactive) {
+    role = await askRole();
+    askedRole = true;
+  } else if (opts.resetRole && interactive) {
+    role = await askRole();
+    askedRole = true;
   }
 
-  const sections = filterSections(checklist, opts.role);
+  // Persist role + detection for next time (best effort — never block on it).
+  setProjectRecord(cfg, cwd, {
+    role,
+    kind: detection?.kind,
+    frameworks: detection?.frameworks,
+    updatedAt: new Date().toISOString(),
+  });
+  try {
+    saveConfig(cfg);
+    if (askedRole && role) {
+      console.log(dim("Saved to " + configPath() + " — change later with --reset-role."));
+    }
+  } catch {
+    /* read-only home; carry on without persistence */
+  }
+
+  if (detection) printDetection(detection, role);
+
+  let sections = filterSections(checklist, role);
+  if (detection) {
+    const extra = stackSection(detection, role);
+    if (extra) sections = [...sections, extra];
+  }
 
   if (opts.list) {
     printList(checklist, sections);
@@ -152,11 +277,7 @@ async function main(): Promise<void> {
   console.log();
 }
 
-async function maybeSave(
-  opts: Options,
-  checklist: (typeof checklists)[string],
-  result: Awaited<ReturnType<typeof runSession>>,
-): Promise<void> {
+async function maybeSave(opts: Options, checklist: Checklist, result: SessionResult): Promise<void> {
   if (opts.saveMode === "off") return;
 
   let shouldSave = opts.saveMode === "auto";

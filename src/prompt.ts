@@ -86,6 +86,56 @@ function readLineOnce(): Promise<string | null> {
   return new Promise((resolve) => waiters.push(resolve));
 }
 
+/**
+ * Ask the user to pick one of a set of single-character keys (e.g. ["1","2","3"]).
+ * Resolves the chosen key, or "quit" on q/Esc/Ctrl-C/EOF. Non-TTY input reads a
+ * line and matches its first relevant character.
+ */
+export function askChoice(keys: string[]): Promise<string | "quit"> {
+  const allowed = keys.map((k) => k.toLowerCase());
+  const stdin = process.stdin;
+
+  if (!stdin.isTTY) {
+    return readLineOnce().then((line) => {
+      if (line === null) return "quit";
+      const text = line.trim().toLowerCase();
+      if (text.startsWith("q")) return "quit";
+      const hit = [...text].find((ch) => allowed.includes(ch));
+      return hit ?? "quit";
+    });
+  }
+
+  return new Promise<string | "quit">((resolve) => {
+    readline.emitKeypressEvents(stdin);
+    stdin.setRawMode(true);
+    stdin.resume();
+
+    const cleanup = () => {
+      stdin.removeListener("keypress", onKey);
+      stdin.setRawMode(false);
+      stdin.pause();
+    };
+
+    const onKey = (str: string, key: readline.Key) => {
+      if (key && key.ctrl && key.name === "c") {
+        cleanup();
+        resolve("quit");
+        return;
+      }
+      const k = (str || "").toLowerCase();
+      if (k === "q" || (key && key.name === "escape")) {
+        cleanup();
+        resolve("quit");
+      } else if (allowed.includes(k)) {
+        cleanup();
+        resolve(k);
+      }
+    };
+
+    stdin.on("keypress", onKey);
+  });
+}
+
 function askLine(): Promise<AnswerOrQuit> {
   return readLineOnce().then((line) => {
     if (line === null) return "quit"; // EOF

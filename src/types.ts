@@ -51,3 +51,35 @@ export interface SessionResult {
   /** True if the user quit before answering every question. */
   aborted: boolean;
 }
+
+/** What kind of project the working directory looks like. */
+export type ProjectKind = "frontend" | "backend" | "fullstack" | "unknown";
+
+/** The result of scanning the working directory for stack signals. */
+export interface Detection {
+  kind: ProjectKind;
+  /** Human-readable frameworks/tools found, e.g. ["React", "Express"]. */
+  frameworks: string[];
+  hasDatabase: boolean;
+  hasTests: boolean;
+  hasDocker: boolean;
+  isMonorepo: boolean;
+  /** The marker files/folders that drove the detection (for transparency). */
+  signals: string[];
+}
+
+/** What we remember about one project between runs. */
+export interface ProjectRecord {
+  role?: Role;
+  kind?: ProjectKind;
+  frameworks?: string[];
+  updatedAt?: string;
+}
+
+/** The user-level config persisted under ~/.config/think-before. */
+export interface Config {
+  version: number;
+  defaultRole?: Role;
+  /** Keyed by absolute project path. */
+  projects: Record<string, ProjectRecord>;
+}

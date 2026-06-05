@@ -11,6 +11,8 @@ Guidance for working in this repository.
 
 Answers are single keypresses (`y`/`n`/`s`/`?`/`q`). Risky answers get flagged; the user gets a summary and an optional Markdown report.
 
+It also **scans the cwd** to detect frontend/backend/full-stack (+ frameworks) and appends a stack-relevant question section, and **remembers the user's role** per project in `~/.config/think-before/`. See `config` mode and `--no-detect`/`--reset-role`.
+
 ## Commands
 
 ```bash
@@ -30,19 +32,25 @@ ESM, `module: NodeNext`. Source in `src/`, compiled to `dist/`. Relative imports
 
 | File | Responsibility |
 | --- | --- |
-| `src/types.ts` | All shared types (`Question`, `Section`, `Checklist`, `RecordedAnswer`, `SessionResult`, `Role`). |
-| `src/checklists.ts` | **The content.** The `quick` and `full` checklist data. This is where questions are added/edited. |
-| `src/prompt.ts` | Single-keypress prompt (`askYesNo`) with a non-TTY line-reader fallback for piped/CI input. |
+| `src/types.ts` | All shared types (`Question`, `Section`, `Checklist`, `RecordedAnswer`, `SessionResult`, `Role`, `Detection`, `ProjectKind`, `Config`, `ProjectRecord`). |
+| `src/checklists.ts` | **The content.** The `quick` and `full` checklist data. This is where base questions are added/edited. |
+| `src/detect.ts` | Read-only project scan. `detectProject`/`safeDetect` classify the cwd as frontend/backend/fullstack/unknown by matching framework deps + marker files; `kindLabel` formats it. |
+| `src/stack.ts` | The stack-specific question bank. `stackSection(detection, role)` builds an extra `Section` of questions relevant to the detected stack, filtered by role. |
+| `src/config.ts` | User-level persistence at `~/.config/think-before/config.json` (honors `$XDG_CONFIG_HOME`). Stores per-project role + detection. |
+| `src/prompt.ts` | Single-keypress prompts: `askYesNo` and `askChoice` (role picker), with a shared non-TTY line-reader fallback for piped/CI input. |
 | `src/session.ts` | `runSession` (drives the prompts, records + flags answers) and `filterSections` (role filtering). |
 | `src/report.ts` | Terminal summary (`printSummary`), Markdown report (`buildMarkdown`/`saveReport`), and `printList`. |
-| `src/cli.ts` | Entry point (`bin`). Arg parsing, help/version, orchestration, save logic. |
+| `src/cli.ts` | Entry point (`bin`). Arg parsing, help/version, detection, role resolution + persistence, `config` mode, orchestration, save logic. |
 | `src/index.ts` | Public library API (re-exports for programmatic use). |
 
-Data flow: `cli` parses args → picks a `Checklist` from `checklists` → `filterSections` → `runSession` → `printSummary` → optional `buildMarkdown`/`saveReport`.
+Data flow: `cli` parses args → `safeDetect(cwd)` → resolve role (flag > saved config > ask via `askChoice`) → persist to config → pick a `Checklist` → `filterSections` + append `stackSection` → `runSession` → `printSummary` → optional `buildMarkdown`/`saveReport`.
 
 ## Conventions & gotchas
 
 - **Editing questions:** each `Question` declares `risky: "yes" | "no"` (which answer raises a flag) and an optional `why` (shown on `?` and beside flags). Keep questions phrased so a yes/no answer is meaningful. Most `full` questions are "Have you / do you know…" so a `no` is the gap.
+- **Stack questions** live in `src/stack.ts` as `CANDIDATES`, each with `roles` (who it applies to) and a `when(detection)` predicate. To support a new framework, add its dep/marker to the maps in `src/detect.ts`; to add a tailored question, add a `CANDIDATES` entry. Detection is **read-only and must never throw** — `safeDetect` swallows errors, and `detectProject` only reads a handful of manifest files + checks marker folders (it peeks one level into `apps/`/`packages/`/`services/` for monorepos).
+- **Config persistence is best-effort:** `saveConfig` may fail on a read-only home; `cli.ts` wraps it in try/catch and continues. Don't make a run depend on config being writable. Tests should set `XDG_CONFIG_HOME` to a temp dir to avoid touching the real `~/.config`.
+- **Role** is resolved as: `--role` flag > saved per-project role > `defaultRole` > interactive `askChoice` (TTY only). In non-TTY with nothing saved, role stays `undefined` (all sections shown). Role now affects `quick` mode too (it filters the stack section), so don't reintroduce the old "role only affects full mode" guard.
 - **Zero runtime dependencies — keep it that way.** Colors are hand-rolled ANSI in `colors.ts`; prompts use Node's `readline` directly. Don't add runtime deps without a strong reason.
 - **Non-TTY input** uses ONE shared `readline` interface (`src/prompt.ts`). Do not create a `readline` interface per question — that drops buffered piped input. Call `closeInput()` at the end so the process can exit.
 - **`dev` is build-then-run**, not a TS-source runner: Node's native type-stripping does not remap `.js` imports to `.ts` source, so `node src/cli.ts` fails. Don't switch `dev` back to running `.ts` directly without adding `tsx`/`ts-node`.

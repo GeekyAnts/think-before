@@ -49,6 +49,41 @@ think-before full --role engineer
 think-before full --role developer
 ```
 
+## Smart, stack-aware questions
+
+Before each run, `think-before` does a quick **read-only scan of your working directory** and figures out whether it's **frontend**, **backend**, or **full-stack** — by recognizing common frameworks and tooling:
+
+- **Frontend:** React, Vue, Angular, Svelte, SolidJS, Preact, React Native, Expo, Vite, Tailwind …
+- **Backend:** Express, NestJS, Fastify, Koa, Django, Flask, FastAPI, Laravel, Symfony, Rails, Spring Boot, Go (Gin/Echo/Fiber), Actix/Axum, .NET …
+- **Full-stack meta-frameworks:** Next.js, Nuxt, Remix, SvelteKit, Astro
+- It also notices a **database/ORM** (Prisma, TypeORM, Sequelize, Mongoose, `pg`/`mysql`/`mongodb`, migrations), **Docker**, **monorepos**, and whether **tests** exist.
+
+Based on what it finds, it appends a **Stack-specific** section with the questions that actually apply — API-contract and migration-safety questions for a backend, breakpoint/accessibility/shared-component questions for a frontend, deploy-ordering for full-stack, and so on.
+
+```
+Detected full-stack · Next.js, React  ·  role: engineer
+
+  Stack-specific — full-stack (Next.js, React)
+  22/31 Does this change a request/response shape, field, or status code a client depends on? [y/n] …
+  26/31 Is the schema/migration reversible and backward-compatible with the running code? [y/n] …
+```
+
+Skip the scan anytime with `--no-detect`.
+
+## Your role & saved config
+
+The first time you run it in a project, it asks **what your role is** (designer / engineer / developer) and tailors the stack questions to you. Your answer — plus the detected stack — is remembered per project in:
+
+```
+~/.config/think-before/config.json      # honors $XDG_CONFIG_HOME
+```
+
+So next time it doesn't ask again. To change it: `--role <r>` to set explicitly, or `--reset-role` to be asked again. See everything that's stored with:
+
+```bash
+think-before config
+```
+
 ## How to answer
 
 Single keypress, no Enter needed:
@@ -68,7 +103,9 @@ Answers that point at risk get **flagged** with a one-line reason. At the end yo
 ## Options
 
 ```
---role <r>       In full mode, show shared + one role: designer | engineer | developer
+--role <r>       Set your role: designer | engineer | developer (remembered per project)
+--reset-role     Forget the saved role and ask again
+--no-detect      Skip the project scan and stack-specific questions
 --save [file]    Save a Markdown report (optionally to <file>) without asking
 --no-save        Don't save and don't ask
 --list           Print the checklist and exit (no prompts)
@@ -77,14 +114,22 @@ Answers that point at risk get **flagged** with a one-line reason. At the end yo
 -h, --help       Show this help
 ```
 
+There's also a `config` mode (`think-before config`) that prints where your config lives, your saved role, and what was detected in the current directory.
+
 The report is plain Markdown — drop it into a PR description, a ticket, or your design doc.
 
 ## Use as a library
 
 ```ts
-import { quick, full, filterSections, runSession, buildMarkdown } from "@geekyants/think-before";
+import {
+  quick, full, filterSections, runSession, buildMarkdown,
+  detectProject, stackSection,
+} from "@geekyants/think-before";
 
-const sections = filterSections(full, "engineer");
+const detection = detectProject(process.cwd()); // { kind: "fullstack", frameworks: [...] }
+const extra = stackSection(detection, "engineer");
+
+const sections = [...filterSections(full, "engineer"), ...(extra ? [extra] : [])];
 const result = await runSession(full, sections);
 const markdown = buildMarkdown(full, result, new Date());
 ```
