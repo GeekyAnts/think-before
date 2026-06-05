@@ -1,0 +1,55 @@
+{
+  "name": "@geekyants/think-before",
+  "version": "0.1.0",
+  "description": "A fast yes/no reflection CLI to surface the side-effects of a change before you make it. Think before you touch the big app.",
+  "type": "module",
+  "bin": {
+    "think-before": "dist/cli.js"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "npm run build && node dist/cli.js",
+    "start": "node dist/cli.js",
+    "prepublishOnly": "npm run build",
+    "clean": "rm -rf dist"
+  },
+  "keywords": [
+    "checklist",
+    "cli",
+    "reflection",
+    "premortem",
+    "code-review",
+    "side-effects",
+    "blast-radius",
+    "developer-tools",
+    "discovery",
+    "yes-no"
+  ],
+  "author": "GeekyAnts",
+  "license": "MIT",
+  "homepage": "https://geekyants.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GeekyAnts/think-before.git"
+  },
+  "bugs": {
+    "url": "https://github.com/GeekyAnts/think-before/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0"
+  }
+}

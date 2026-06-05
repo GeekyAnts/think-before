@@ -1,0 +1,5 @@
+src/
+tsconfig.json
+.gitignore
+think-before-*.md
+*.tsbuildinfo
